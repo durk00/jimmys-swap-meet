@@ -39,6 +39,9 @@ header p{margin:4px 0 12px;color:var(--dim)}
 .stats b{font-size:20px}
 .track{display:flex;gap:5px;margin-top:10px;flex-wrap:wrap}.track span{width:30px;height:30px;border-radius:7px;display:grid;place-items:center;font-weight:700;font-size:15px;background:#00000040;color:#ffffff55;border:2px solid #ffffff22}
 .track .w{background:#f7f1ea;color:#1d1420;border-color:#f7f1ea}.track .l{background:#140b19;color:var(--acc);border-color:var(--acc)}.track .c{border:3px solid #fff;color:#fff}
+#say{position:fixed;left:50%;bottom:16px;transform:translate(-50%,140%);z-index:8;width:min(560px,calc(100% - 24px));background:#f7f1ea;color:#1d1420;border:3px solid #1d1420;border-radius:16px;padding:12px 16px;box-shadow:0 10px 30px #000b;transition:transform .35s cubic-bezier(.3,1.4,.5,1);font-size:17px}
+#say.on{transform:translate(-50%,0)}#say b{display:block;font-size:14px;color:#6b4a72}
+#vo{min-height:36px;padding:0 12px;font-size:14px;border-color:#ffffff66}
 .res{border-radius:16px;padding:20px;margin-bottom:6px;border:3px solid}.res.win{background:#f7f1ea;color:#1d1420;border-color:#fff}.res.loss{background:#140b19;border-color:var(--acc)}
 .res h2{font-size:clamp(34px,7vw,54px)!important;text-shadow:none!important}.res ul{list-style:none;padding:0;margin:12px 0 16px;display:grid;gap:6px;font-size:18px}.res.win .note{color:#4d3a52;text-shadow:none}
 </style>
@@ -48,6 +51,7 @@ header p{margin:4px 0 12px;color:var(--dim)}
 <p>Ten nights at the flea market, Jimmy. Buy it, arrange it, let it fight.</p>
 <div class="stats" id="stats"></div>
 <div class="track" id="track" aria-label="Nights"></div>
+<div id="say" role="status" aria-live="polite"><b id="sayw"></b><span id="sayt"></span></div>
 <p id="skyname" style="margin:8px 0 0;font-size:14px"></p>
 </div></header>
 
@@ -156,12 +160,12 @@ const SCALE_SMALL=new Set(['crit','freeze','charge','haste','sharp','guard','bur
 function val(id,t,k,src='fx'){const b=ITEMS[id][src]?.[k];if(b==null)return 0;const m=SCALE_SMALL.has(k)?SMALL[t]:BIG[t];return k==='crit'||k==='haste'?Math.round(b*m*100)/100:Math.round(b*m*10)/10}
 function price(id,t){return [3,5,8][ITEMS[id].s-1]*[1,2,4][t]}
 
-function side(name,hp,items){
+function side(name,hp,items,mods={}){
  const s={name,max:hp,hp,shield:0,burn:0,poison:0,items:items.map(([id,t])=>({id,t,p:0,frz:0,fl:0}))};
- s.crit=0;s.burnplus=0;
+ s.crit=0;s.burnplus=mods.burn||0;s.healMul=mods.heal||1;const fast=mods.speed||0;
  s.items.forEach(it=>{s.crit+=val(it.id,it.t,'crit','pas');s.burnplus+=val(it.id,it.t,'burnplus','pas')});
  s.items.forEach((it,i)=>{const nb=[s.items[i-1],s.items[i+1]].filter(Boolean);
-  it.speed=1+nb.reduce((a,n)=>a+val(n.id,n.t,'haste','aura'),0);
+  it.speed=1+fast+nb.reduce((a,n)=>a+val(n.id,n.t,'haste','aura'),0);
   it.sharp=ITEMS[it.id].w?nb.reduce((a,n)=>a+val(n.id,n.t,'sharp','aura'),0):0;
   it.guard=ITEMS[it.id].sh?nb.reduce((a,n)=>a+val(n.id,n.t,'guard','aura'),0):0;
   it.nb=[i-1,i+1].filter(j=>j>=0&&j<s.items.length)});
@@ -174,7 +178,7 @@ function fire(it,me,foe,log){
  if(f.burn){const b=val(it.id,T,'burn')+me.burnplus;foe.burn+=b;log(`${nm} sets ${foe.name} burning (+${b})`)}
  if(f.poison){const p=val(it.id,T,'poison');foe.poison+=p;log(`${nm} poisons ${foe.name} (+${p})`)}
  if(f.shield){const v=val(it.id,T,'shield')+it.guard;me.shield+=v;log(`${nm} adds ${v} shield`)}
- if(f.heal){const v=val(it.id,T,'heal');me.hp=Math.min(me.max,me.hp+v);log(`${nm} heals ${v}`)}
+ if(f.heal){const v=Math.round(val(it.id,T,'heal')*me.healMul);me.hp=Math.min(me.max,me.hp+v);log(`${nm} heals ${v}`)}
  if(f.freeze){const c=foe.items.filter(x=>ITEMS[x.id].cd);if(c.length){const x=c[Math.floor(Math.random()*c.length)];x.frz+=val(it.id,T,'freeze');log(`${nm} stuns ${ITEMS[x.id].n}`)}}
  if(f.charge){it.nb.forEach(j=>{const n=me.items[j];if(ITEMS[n.id].cd)n.p=Math.min(ITEMS[n.id].cd,n.p+val(it.id,T,'charge'))});log(`${nm} winds up its neighbors`)}
 }
@@ -236,8 +240,15 @@ function card(it,i,opt={}){const I=ITEMS[it.id];
  <div class="art a-${I.ic}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[I.ic]}</svg></div><b>${esc(I.n)}</b><span class="tier">${TIERS[it.t]}</span><small>${desc(it.id,it.t)}</small>${I.cd&&opt.cd?'<div class="cd"><i></i></div>':''}</div>`}
 
 /* ---------- STATE ---------- */
+const TRADES={
+ haggler:{n:'The Haggler',d:'Everything in the shops costs 1 gold less.',start:[['dagger',0],['bandage',0]]},
+ clock:{n:'The Clockmaker',d:'All of his items fire 10% faster.',start:[['dagger',0],['watch',0]],mods:{speed:.1}},
+ cook:{n:'The Grill Cook',d:'His burns hit harder and his healing is 15% stronger.',start:[['match',0],['bandage',0]],mods:{burn:1,heal:1.15}},
+ mover:{n:'The Mover',d:'Starts with 25 extra health.',start:[['buckler',0]],hp:25}};
+const trade=()=>TRADES[S.hero]||TRADES.haggler;
+const cost=(id,t)=>Math.max(1,price(id,t)-((S.hero||'haggler')==='haggler'?1:0));
 let S;
-function fresh(){return{day:1,phase:0,gold:8,lives:3,wins:0,bonus:0,board:[{id:'dagger',t:0},{id:'bandage',t:0}],screen:'choose',offers:null,shop:null,msg:'',sel:-1,over:0}}
+function fresh(h='haggler'){const T=TRADES[h];return{hero:h,day:1,phase:0,gold:8,lives:3,wins:0,bonus:T.hp||0,hist:[],board:T.start.map(([id,t])=>({id,t})),screen:'choose',offers:null,shop:null,msg:'',sel:-1,over:0}}
 const used=()=>S.board.reduce((a,b)=>a+ITEMS[b.id].s,0);
 const pick=a=>a[Math.floor(Math.random()*a.length)];
 function rollTier(){const r=Math.random(),d=S.day;if(d>=7&&r<.12)return 2;if(r<Math.min(.55,(d-2)*.1))return 1;return 0}
@@ -257,12 +268,12 @@ function stock(stall){const ids=Object.keys(ITEMS).filter(stall.f);const out=[];
 
 /* ---------- RENDER ---------- */
 const HEAD=(t,sub)=>S.day===10?`<div class="sky"><h2>${t}</h2><p>${sub||'The Proprietor\'s tower. Everything at the market ends up here.'}</p></div>`:`<h2>${t}</h2>`;
-const HOW=open=>`<details class="how"${open?' open':''}><summary>How to play</summary><img src="sky/guide.jpg" alt="Your guide, a bearded man in a beanie with a laptop"><p style="margin:0 0 6px">Your guide has run this market longer than anyone. Here's how it works:</p><ol><li>Each day you make two stops. Stalls sell items. Events give you free stuff.</li><li>What you buy goes on your board at the bottom. Big items take more slots. Tap an item on your board to move it left or right, or sell it.</li><li>Every night there's a fight. You don't control it: each item fires on its own timer, shown by the bar under it.</li><li>Order matters. Some items boost the ones next to them, like a Pocket Watch between two weapons. Buy a copy of something you own to upgrade it.</li><li>Survive ten nights and beat The Proprietor. You have three lives.</li></ol></details>`;
+const HOW=open=>`<details class="how"${open?' open':''}><summary>How to play</summary><img src="sky/guide.jpg" alt="Your guide, a bearded man in a beanie with a laptop"><p style="margin:0 0 6px">Your guide has run this market longer than anyone. Here's how it works:</p><ol><li>Each day you make two stops. Stalls sell items. Events give you free stuff.</li><li>What you buy goes on your board at the bottom. Big items take more slots. Tap an item on your board to move it left or right, or sell it.</li><li>Every night there's a fight. You don't control it: each item fires on its own timer, shown by the bar under it.</li><li>Order matters. Some items boost the ones next to them, like a Pocket Watch between two weapons. Buy a copy of something you own to upgrade it.</li><li>Survive ten nights and beat The Proprietor. You have three lives.</li><li>Each run, Jimmy plays one trade, with its own starting items and perk. Pick a new one whenever you start a new run.</li></ol></details>`;
 const SKIES=['the Moon, partly eclipsed','M51, the Whirlpool Galaxy','M31, the Andromeda Galaxy','M33, the Triangulum Galaxy','M45, the Pleiades','IC 63, the Ghost of Cassiopeia','LDN 1170, a glowing dust cloud','a spiral galaxy','NGC 1499, the California Nebula'];
 function skyTint(){const d=Math.min(S.day,10),k=(d-1)/9,mix=(a,b)=>Math.round(a+(b-a)*k),c=`rgba(${mix(70,235)},${mix(30,80)},${mix(80,30)},.6)`,ph=d<10?`,url(sky/n${d}.jpg) center/cover`:'';$('sky').style.background=`radial-gradient(120% 50% at 50% 100%,${c} 0%,#0000 70%),linear-gradient(#0c061640,#0c061673)${ph},linear-gradient(#0c0616,#1d0f2a 55%,#2a1430)`;$('stars').style.display=d<10?'none':'';$('skyname').textContent=d<10?`Tonight's sky: ${SKIES[d-1]}`:'Tonight: the tower'}
 function track(){const h=S.hist||[];$('track').innerHTML=Array.from({length:10},(_,i)=>{const r=h[i];const cur=!r&&i===S.day-1;return `<span class="${r==='w'?'w':r==='l'?'l':cur?'c':''}" title="Night ${i+1}${r==='w'?': won':r==='l'?': lost':''}">${r==='w'?'✓':r==='l'?'✗':i+1}</span>`}).join('')}
 function stats(){skyTint();track();const e=ENEMIES[S.day-1];$('stats').innerHTML=
- `<span>Day <b>${Math.min(S.day,10)}</b> of 10</span><span>Gold <b>${S.gold}</b></span><span>Health <b>${maxHP(Math.min(S.day,10),S.bonus)}</b></span><span>Lives <b>${S.lives}</b></span><span>Wins <b>${S.wins}</b></span>`}
+ `<span>Day <b>${Math.min(S.day,10)}</b> of 10</span><span>Gold <b>${S.gold}</b></span><span>Health <b>${maxHP(Math.min(S.day,10),S.bonus)}</b></span><span>Lives <b>${S.lives}</b></span><span>Wins <b>${S.wins}</b></span><span>Trade <b>${trade().n.replace('The ','')}</b></span><button id="vo" data-a="voice">Voices ${S.voice===0?'off':'on'}</button>`}
 function board(){const b=$('board');let h='';S.board.forEach((it,i)=>h+=card(it,i,{tap:S.screen!=='fight',sel:i===S.sel}));const free=10-used();for(let i=0;i<free;i++)h+='<div class="slot"></div>';b.innerHTML=h;
  $('cap').textContent=`${used()} of 10 slots used`;tools()}
 function tools(){const T=$('tools');if(S.sel<0||S.screen==='fight'||!S.board[S.sel]){T.className='';T.innerHTML='';return}
@@ -273,14 +284,15 @@ function tools(){const T=$('tools');if(S.sel<0||S.screen==='fight'||!S.board[S.s
 const KEY='jimmys-swap-meet-run';
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
 function loadRun(){try{const d=JSON.parse(localStorage.getItem(KEY)||'null');return d&&d.day&&d.board?d:null}catch(e){return null}}
-function render(){save();document.body.classList.toggle('title',S.screen==='title');stats();board();const st=$('stage'),e=ENEMIES[Math.min(S.day,10)-1];
+function render(){save();document.body.classList.toggle('title',S.screen==='title'||S.screen==='trades');stats();board();const st=$('stage'),e=ENEMIES[Math.min(S.day,10)-1];
+ if(S.screen==='trades'){st.innerHTML=`<h2>Pick Jimmy's trade</h2><p class="note">Each trade starts with different items and has one perk for the whole run.</p><div class="choices">${Object.entries(TRADES).map(([k,T])=>`<button class="choice" data-h="${k}"><i>Starts with ${T.start.map(([id])=>ITEMS[id].n).join(' and ')}</i><b>${T.n}</b><span>${T.d}</span><u>Play as this</u></button>`).join('')}</div>`;return}
  if(S.screen==='title'){st.innerHTML=`<div class="hero"><h2>Ten nights. One market.</h2><p>A flea market under real skies, photographed by a real telescope. Buy strange things, line them up, and watch them fight for you.</p><button class="main" data-a="begin">Start the run</button></div>`;return}
  if(S.screen==='choose'){const when=S.phase===0?'Morning':'Afternoon';
-  st.innerHTML=`${HOW(S.day===1&&S.phase===0)}<h2>Day ${S.day}, ${when}</h2><p class="note">${S.msg||`Tonight you face the ${esc(e.n)}. Tap one to go there.`}</p>
+  st.innerHTML=`${HOW(S.day===1&&S.phase===0)}<h2>Day ${S.day}, ${when}</h2>${S.day===1&&S.phase===0&&!S.moved?`<p class="note">Jimmy is playing as ${trade().n}: ${trade().d} <button data-a="trades" style="min-height:36px;margin-left:6px">Switch trade</button></p>`:''}<p class="note">${S.msg||`Tonight you face the ${esc(e.n)}. Tap one to go there.`}</p>
   <div class="choices">${S.offers.map((o,i)=>`<button class="choice" data-o="${i}"><i>${o.type==='shop'?'Shop':'Event'}</i><b>${esc(o.n)}</b><span>${esc(o.d)}</span><u>Go here</u></button>`).join('')}</div>`}
  else if(S.screen==='shop'){st.innerHTML=`<h2>${esc(S.stall.n)}</h2><p class="note">${S.msg||'Buy what fits. A copy of something you own upgrades it instead of taking space.'}</p>
   <div class="shop">${S.shop.map((x,i)=>{const p=price(x.id,x.t);const own=S.board.find(b=>b.id===x.id&&b.t===x.t&&b.t<2);
-   return `<div>${card(x,i)}<div class="row" style="margin-top:6px"><button class="${x.sold?'':'main'}" data-b="${i}" ${x.sold||S.gold<p?'disabled':''}>${x.sold?'Sold':`${own?'Upgrade':'Buy'} · ${p} gold`}</button></div></div>`}).join('')}</div>
+   return `<div>${card(x,i)}<div class="row" style="margin-top:6px"><button class="${x.sold?'':'main'}" data-b="${i}" ${x.sold||S.gold<cost(x.id,x.t)?'disabled':''}>${x.sold?'Sold':`${own?'Upgrade':'Buy'} · ${cost(x.id,x.t)} gold`}</button></div></div>`}).join('')}</div>
   <div class="row"><button data-a="reroll" ${S.gold<1?'disabled':''}>New stock · 1 gold</button><button data-a="leave">Leave stall</button></div>`}
  else if(S.screen==='event'){st.innerHTML=`<h2>${esc(S.ev.n)}</h2><p class="note">${esc(S.msg)}</p><button class="main" data-a="leave">Move on</button>`}
  else if(S.screen==='prefight'){st.innerHTML=`${HEAD(`Night ${S.day}: ${esc(e.n)}`)}<p class="note">Their board is below. Arrange yours, then start the fight. Items fire on their own.</p>
@@ -293,11 +305,21 @@ function render(){save();document.body.classList.toggle('title',S.screen==='titl
  else if(S.screen==='over'){st.innerHTML=`${S.won?'<div class="sky" style="background:linear-gradient(#0000 45%,#22142af2),url(sky/sun.jpg) center 48%/cover"><h2>Jimmy owns the market</h2><p>Ten nights survived. Here comes the sun.</p></div>':'<h2>Run over</h2>'}<p class="note">${S.won?`You beat The Proprietor with ${S.lives} ${S.lives===1?'life':'lives'} left and ${S.wins} wins.`:`You made it to night ${S.day} with ${S.wins} wins.`} Every run deals different stalls, so try a different build.</p><button class="main" data-a="restart">New run</button>`}
 }
 
+/* ---------- VOICES ---------- */
+const VO={guide:[1,.95],vendor:[1.1,1.05],rat:[1.9,1.35],pick:[1.3,1.2],dog:[.7,.9],con:[1.05,1.1],fire:[.8,1],bounce:[.55,.85],apo:[1.35,.9],duel:[1.15,1.15],tink:[1.5,1.25],prop:[.4,.78]};
+const FOE=[['rat','Squeak. That means mine.'],['pick','Nice pockets. Mind if I check them?'],['dog','Grrrr. Woof.'],['con','Pick a card, any card. You already lost.'],['fire','Hope you like it hot.'],['bounce','Your name is not on the list.'],['apo','Drink up. It is good for you. Mostly.'],['duel','En garde, flea market boy.'],['tink','I built this one just for you.'],['prop','Everything in this market belongs to me. Including you.']];
+const STALL_LINES={blades:'Sharp stuff, sharp prices.',apoth:'A little something for what ails you.',tinker:'Everything here ticks. Or used to.',fire:'Careful. It is still warm.',junk:'One man\'s junk, kid.'};
+const EVENT_LINES={wallet:'Finders keepers, Jimmy.',fortune:'I see something shiny in your future.',sample:'Try it. On the house.',spar:'Keep your hands up, kid.'};
+const TRADE_LINES={haggler:'Nobody pays full price.',clock:'Time is on my side.',cook:'Who ordered it well done?',mover:'I have carried heavier.'};
+let sayT=0,voices=[];const loadV=()=>{try{voices=speechSynthesis.getVoices().filter(v=>/^en/i.test(v.lang))}catch(e){}};try{loadV();speechSynthesis.onvoiceschanged=loadV}catch(e){}
+function say(who,name,line){$('sayw').textContent=name;$('sayt').textContent=line;const b=$('say');b.classList.add('on');clearTimeout(sayT);sayT=setTimeout(()=>b.classList.remove('on'),4200);
+ if(S.voice===0)return;try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(line),[pi,ra]=VO[who]||[1,1];u.pitch=pi;u.rate=ra;if(voices.length)u.voice=voices[Object.keys(VO).indexOf(who)%voices.length];speechSynthesis.speak(u)}catch(e){}}
+
 /* ---------- FIGHT ---------- */
 let F=null,raf=0,speed=1,lines=[];
 function startFight(){const e=ENEMIES[S.day-1];lines=[];S.sel=-1;
- F=newFight(side('Jimmy',maxHP(S.day,S.bonus),S.board.map(b=>[b.id,b.t])),side(e.n,e.hp,e.it),m=>{lines.push(m);if(lines.length>4)lines.shift()});
- S.screen='fight';render();let last=performance.now();
+ F=newFight(side('Jimmy',maxHP(S.day,S.bonus),S.board.map(b=>[b.id,b.t]),trade().mods),side(e.n,e.hp,e.it),m=>{lines.push(m);if(lines.length>4)lines.shift()});
+ S.screen='fight';render();{const [w,l]=FOE[S.day-1];say(w,e.n,l)}let last=performance.now();
  const loop=now=>{let d=Math.min(.1,(now-last)/1000)*speed;last=now;while(d>0&&!F.done){const s=Math.min(.05,d);step(F,s);d-=s}drawFight(false);if(F.done)return endFight();raf=requestAnimationFrame(loop)};raf=requestAnimationFrame(loop)}
 function skip(){while(!F.done)step(F,.05);drawFight(false);cancelAnimationFrame(raf);endFight()}
 function bar(s){const w=Math.max(0,s.hp)/s.max*100,sw=Math.min(100,s.shield/s.max*100);
@@ -318,18 +340,19 @@ function endFight(){const e=ENEMIES[S.day-1];S.lastWin=F.win;S.hist=S.hist||[];S
  if(F.win){S.wins++;const g=4+S.day;S.gold+=g;S.earn=g;S.msg=`The ${e.n} is down.`}
  else{S.lives--;S.gold+=3;S.earn=3;S.msg=`The ${e.n} had ${S.foeLeft} health left.`}
  if(S.day===10||S.lives<=0){S.over=1;S.won=F.win&&S.day===10}
- S.screen='result';F=null;render()}
+ S.screen='result';F=null;render();say('guide','Your guide',S.lastWin?(S.day===10?'You did it, Jimmy. The market is yours.':pick(['Nice work, Jimmy.','That is how it is done.','They never saw it coming.'])):pick(['Shake it off. Tomorrow is another market.','Rough night. Rearrange and try again.','Happens to the best of us, kid.']))}
 
 /* ---------- ACTIONS ---------- */
 function advance(){if(S.phase===0){S.phase=1;S.offers=offers();S.screen='choose'}else{S.screen='prefight'}S.msg='';render()}
-function choose(o){if(o.type==='shop'){S.stall=o;S.shop=stock(o);S.screen='shop';S.msg='';render();return}
+function choose(o){if(o.type==='shop'){S.stall=o;S.shop=stock(o);S.screen='shop';S.msg='';render();say('vendor',o.n,STALL_LINES[o.k]);return}
+ say('vendor',o.n,EVENT_LINES[o.k]);
  S.ev=o;S.screen='event';
  if(o.k==='wallet'){const g=4+S.day;S.gold+=g;S.msg=`${g} gold inside, and no name. It's yours now.`}
  if(o.k==='spar'){S.bonus+=12;S.msg='You trade blows with a retired boxer. Your health goes up by 12 for the rest of the run.'}
  if(o.k==='fortune'){const c=S.board.filter(b=>b.t<2);if(c.length){const x=pick(c);x.t++;S.msg=`She taps your ${ITEMS[x.id].n}. It's ${TIERS[x.t]} now.`}else{S.gold+=6;S.msg='Nothing left to improve, so she pays you 6 gold for your time.'}}
  if(o.k==='sample'){const ids=Object.keys(ITEMS).filter(id=>ITEMS[id].s===1);const id=pick(ids);if(used()<10){S.board.push({id,t:0});S.msg=`You get a free ${ITEMS[id].n}. It's on your board.`}else{S.gold+=3;S.msg='No room on your board, so you sell the sample back for 3 gold.'}}
  render()}
-function buy(i){const x=S.shop[i],p=price(x.id,x.t);if(x.sold||S.gold<p)return;
+function buy(i){const x=S.shop[i],p=cost(x.id,x.t);if(x.sold||S.gold<p)return;
  const own=S.board.find(b=>b.id===x.id&&b.t===x.t&&b.t<2);
  if(own){own.t++;S.msg=`Your ${ITEMS[x.id].n} is now ${TIERS[own.t]}.`}
  else{if(used()+ITEMS[x.id].s>10){S.msg='No room. Sell something from your board first.';render();return}S.board.push({id:x.id,t:x.t});S.msg=`${ITEMS[x.id].n} added to your board.`}
@@ -338,10 +361,12 @@ function newDay(){S.day++;S.phase=0;const g=3+S.day;S.gold+=g;S.offers=offers();
 
 document.addEventListener('click',ev=>{const t=ev.target.closest('button,.it[data-i]');if(!t)return;
  if(t.dataset.i!=null&&S.screen!=='fight'){const i=+t.dataset.i;S.sel=S.sel===i?-1:i;board();return}
- if(t.dataset.o!=null)return choose(S.offers[+t.dataset.o]);
+ if(t.dataset.h){const v=S.voice;S=fresh(t.dataset.h);S.voice=v;S.offers=offers();render();say('guide',TRADES[t.dataset.h].n,TRADE_LINES[t.dataset.h]);return}
+ if(t.dataset.o!=null){S.moved=1;return choose(S.offers[+t.dataset.o])}
  if(t.dataset.b!=null)return buy(+t.dataset.b);
  if(t.dataset.sp){speed=+t.dataset.sp;return}
  const a=t.dataset.a;
+ if(a==='voice'){S.voice=S.voice===0?1:0;if(S.voice===0)try{speechSynthesis.cancel()}catch(e){}stats();save();if(S.voice)say('guide','Your guide','Voices are on.');return}
  if(a==='left'||a==='right'){const j=S.sel+(a==='left'?-1:1);[S.board[S.sel],S.board[j]]=[S.board[j],S.board[S.sel]];S.sel=j;render()}
  if(a==='sell'){const it=S.board[S.sel];S.gold+=Math.floor(price(it.id,it.t)/2);S.board.splice(S.sel,1);S.sel=-1;render()}
  if(a==='done'){S.sel=-1;board()}
@@ -350,7 +375,7 @@ document.addEventListener('click',ev=>{const t=ev.target.closest('button,.it[dat
  if(a==='fight')startFight();
  if(a==='skip')skip();
  if(a==='next'){if(S.over){S.screen='over';render()}else newDay()}
- if(a==='restart'){S=fresh();S.hist=[];S.offers=offers();render()}
+ if(a==='restart'||a==='trades'){S.screen='trades';S.sel=-1;render()}
  if(a==='begin'){S.screen='choose';render()}
 });
 let taps=[];document.querySelector('header h1').addEventListener('click',()=>{const n=Date.now();taps=taps.filter(x=>n-x<2000);taps.push(n);if(taps.length>=5){taps=[];const e=$('egg');$('eggt').textContent=S.egg?'You found it again. The sign remembers you.':'Secret sign found. Here\'s 10 gold on the house.';if(!S.egg){S.egg=1;S.gold+=10;stats()}e.classList.add('on');setTimeout(()=>e.classList.remove('on'),3500)}});
