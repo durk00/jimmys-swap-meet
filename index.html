@@ -108,7 +108,9 @@ body.title header p,body.title .stats,body.title .boardhead,body.title .scroll:h
 .it.t1{background:linear-gradient(var(--card),var(--card)) padding-box,linear-gradient(135deg,#8b96a3,#ffffff 45%,#9aa5b2) border-box}
 .it.t2{background:linear-gradient(#fff8e6,#fff8e6) padding-box,linear-gradient(135deg,#b8860b,#fff3a0 45%,#d4a017) border-box;box-shadow:0 4px 0 #0007,0 0 16px #ffd84d99}
 .art{border-radius:7px;height:46px;display:grid;place-items:center;color:#fff;margin-bottom:3px;box-shadow:inset 0 -3px 0 #0004}
-.a-blade{background:radial-gradient(circle at 50% 30%,#c4465a,#6e1f2c)}.a-shield{background:radial-gradient(circle at 50% 30%,#5b8fd1,#203f6b)}.a-potion{background:radial-gradient(circle at 50% 30%,#4fb38a,#1d5640)}.a-flame{background:radial-gradient(circle at 50% 30%,#f08a3c,#8a3a0e)}.a-drop{background:radial-gradient(circle at 50% 30%,#9b6bc4,#3e2158)}.a-clock,.a-gear,.a-coin{background:radial-gradient(circle at 50% 30%,#d9b45a,#6e5318)}
+.a-blade{background:radial-gradient(circle at 50% 30%,#c4465a,#6e1f2c)}.a-shield{background:radial-gradient(circle at 50% 30%,#5b8fd1,#203f6b)}.a-potion{background:radial-gradient(circle at 50% 30%,#4fb38a,#1d5640)}.a-flame{background:radial-gradient(circle at 50% 30%,#f08a3c,#8a3a0e)}.a-drop{background:radial-gradient(circle at 50% 30%,#9b6bc4,#3e2158)}.a-jar{background:radial-gradient(circle at 50% 30%,#5e7f9e,#1f3347)}.a-jar img{height:50px;width:auto;margin-top:-2px}
+.it i{font-size:13px;color:#6b4a72;line-height:1.2}
+.a-clock,.a-gear,.a-coin{background:radial-gradient(circle at 50% 30%,#d9b45a,#6e5318)}
 .it.sel{outline:4px solid var(--acc);outline-offset:2px}
 .it.fire{transform:translateY(-4px);transition:transform .08s}
 .it svg{width:32px;height:32px;flex:none;filter:drop-shadow(0 2px 0 #0006)}
@@ -152,7 +154,8 @@ const ITEMS={
  great:{n:'Greatsword',s:3,cd:8,w:1,ic:'blade',fx:{dmg:40}},
  tower:{n:'Tower Shield',s:3,cd:6,sh:1,ic:'shield',fx:{shield:28},aura:{guard:5},d:'Neighbor shields stronger'},
  cauldron:{n:'Cauldron',s:3,cd:7,ic:'drop',fx:{poison:4,heal:10}},
- auto:{n:'Automaton',s:3,cd:5,ic:'gear',fx:{charge:1.5},d:'Winds up its neighbors'}
+ auto:{n:'Automaton',s:3,cd:5,ic:'gear',fx:{charge:1.5},d:'Winds up its neighbors'},
+ budjar:{n:'The Bud Jar',s:1,ic:'jar',pas:{save:1},rare:1,d:'Saving it for the end of the world'}
 };
 const TIERS=['Bronze','Silver','Gold'];
 const BIG=[1,2,3.5],SMALL=[1,1.6,2.2];
@@ -162,7 +165,7 @@ function price(id,t){return [3,5,8][ITEMS[id].s-1]*[1,2,4][t]}
 
 function side(name,hp,items,mods={}){
  const s={name,max:hp,hp,shield:0,burn:0,poison:0,items:items.map(([id,t])=>({id,t,p:0,frz:0,fl:0}))};
- s.crit=0;s.burnplus=mods.burn||0;s.healMul=mods.heal||1;const fast=mods.speed||0;
+ s.crit=0;s.saves=s.items.filter(it=>it.id==='budjar').length;s.burnplus=mods.burn||0;s.healMul=mods.heal||1;const fast=mods.speed||0;
  s.items.forEach(it=>{s.crit+=val(it.id,it.t,'crit','pas');s.burnplus+=val(it.id,it.t,'burnplus','pas')});
  s.items.forEach((it,i)=>{const nb=[s.items[i-1],s.items[i+1]].filter(Boolean);
   it.speed=1+fast+nb.reduce((a,n)=>a+val(n.id,n.t,'haste','aura'),0);
@@ -192,6 +195,7 @@ function step(F,dt){
    if(F.k%2===0&&s.poison>0)s.hp-=s.poison;
    if(F.t>30)s.hp-=1+Math.floor((F.t-30)/2)}
   if(F.t>30&&!F.storm){F.storm=1;F.log('The market is closing. Sandstorm! Both sides take growing damage.')}}
+ for(const s of [A,B])if(s.saves>0&&s.hp<s.max*.25){s.saves--;s.hp=s.max;s.burn=0;s.poison=0;F.log(`${s.name} opens The Bud Jar. Back to full health!`)}
  if(A.hp<=0||B.hp<=0){F.done=1;F.win=A.hp>0||A.hp>=B.hp}
 }
 function newFight(pl,en,log){return{t:0,h:0,k:0,a:pl,b:en,log:log||(()=>{}),done:0}}
@@ -234,10 +238,11 @@ function desc(id,t){const I=ITEMS[id],f=I.fx||{},o=[];
  if(I.aura?.guard)o.push(`neighbor shields +${val(id,t,'guard','aura')}`);
  if(I.pas?.crit)o.push(`+${Math.round(val(id,t,'crit','pas')*100)}% crit all`);
  if(I.pas?.burnplus)o.push(`your burns +${val(id,t,'burnplus','pas')}`);
+ if(I.pas?.save)o.push('once a fight, below a quarter health: back to full');
  return o.join(' · ')+(I.cd?` · every ${I.cd}s`:'');}
 function card(it,i,opt={}){const I=ITEMS[it.id];
  return `<div class="it t${it.t}${opt.sel?' sel':''}" style="grid-column:span ${I.s}" ${opt.tap?`tabindex="0" role="button" data-i="${i}"`:''} data-k="${opt.k||''}">
- <div class="art a-${I.ic}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[I.ic]}</svg></div><b>${esc(I.n)}</b><span class="tier">${TIERS[it.t]}</span><small>${desc(it.id,it.t)}</small>${I.cd&&opt.cd?'<div class="cd"><i></i></div>':''}</div>`}
+ <div class="art a-${I.ic}">${I.ic==='jar'?'<img src="sky/budjar.png" alt="">':`<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[I.ic]}</svg>`}</div><b>${esc(I.n)}</b><span class="tier">${TIERS[it.t]}</span><small>${desc(it.id,it.t)}</small>${I.rare?`<i>${esc(I.d)}.</i>`:''}${I.cd&&opt.cd?'<div class="cd"><i></i></div>':''}</div>`}
 
 /* ---------- STATE ---------- */
 const TRADES={
@@ -264,7 +269,7 @@ const EVENTS=[
  {k:'sample',n:'Free Sample',d:'A vendor wants you to try something'},
  {k:'spar',n:'Sparring Ring',d:'Toughen up before tonight'}];
 function offers(){const o=[];const st=[...STALLS].sort(()=>Math.random()-.5);o.push({type:'shop',...st[0]},{type:'shop',...st[1]});o.push({type:'event',...pick(EVENTS)});return o.sort(()=>Math.random()-.5)}
-function stock(stall){const ids=Object.keys(ITEMS).filter(stall.f);const out=[];for(let i=0;i<4;i++)out.push({id:pick(ids),t:rollTier(),sold:0});return out}
+function stock(stall){const ids=Object.keys(ITEMS).filter(id=>!ITEMS[id].rare&&stall.f(id));const out=[];for(let i=0;i<4;i++)out.push({id:pick(ids),t:rollTier(),sold:0});if(stall.k==='junk'&&Math.random()<.08)out[Math.floor(Math.random()*4)]={id:'budjar',t:2,sold:0};return out}
 
 /* ---------- RENDER ---------- */
 const HEAD=(t,sub)=>S.day===10?`<div class="sky"><h2>${t}</h2><p>${sub||'The Proprietor\'s tower. Everything at the market ends up here.'}</p></div>`:`<h2>${t}</h2>`;
@@ -350,7 +355,7 @@ function choose(o){if(o.type==='shop'){S.stall=o;S.shop=stock(o);S.screen='shop'
  if(o.k==='wallet'){const g=4+S.day;S.gold+=g;S.msg=`${g} gold inside, and no name. It's yours now.`}
  if(o.k==='spar'){S.bonus+=12;S.msg='You trade blows with a retired boxer. Your health goes up by 12 for the rest of the run.'}
  if(o.k==='fortune'){const c=S.board.filter(b=>b.t<2);if(c.length){const x=pick(c);x.t++;S.msg=`She taps your ${ITEMS[x.id].n}. It's ${TIERS[x.t]} now.`}else{S.gold+=6;S.msg='Nothing left to improve, so she pays you 6 gold for your time.'}}
- if(o.k==='sample'){const ids=Object.keys(ITEMS).filter(id=>ITEMS[id].s===1);const id=pick(ids);if(used()<10){S.board.push({id,t:0});S.msg=`You get a free ${ITEMS[id].n}. It's on your board.`}else{S.gold+=3;S.msg='No room on your board, so you sell the sample back for 3 gold.'}}
+ if(o.k==='sample'){const ids=Object.keys(ITEMS).filter(id=>ITEMS[id].s===1&&!ITEMS[id].rare);const id=pick(ids);if(used()<10){S.board.push({id,t:0});S.msg=`You get a free ${ITEMS[id].n}. It's on your board.`}else{S.gold+=3;S.msg='No room on your board, so you sell the sample back for 3 gold.'}}
  render()}
 function buy(i){const x=S.shop[i],p=cost(x.id,x.t);if(x.sold||S.gold<p)return;
  const own=S.board.find(b=>b.id===x.id&&b.t===x.t&&b.t<2);
