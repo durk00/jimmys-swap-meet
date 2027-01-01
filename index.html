@@ -119,7 +119,7 @@ footer{color:var(--dim);font-size:14px;margin-top:22px}
 <div class="boardhead"><h2>Jimmy's board</h2><span class="note" id="cap" style="margin:0"></span></div>
 <div class="scroll"><div class="board" id="board"></div></div>
 <div id="tools"></div>
-<footer>Tap an item to move it or sell it. Neighbors matter: a Pocket Watch speeds up the items on either side, a Whetstone sharpens the weapons beside it. Buy a second copy of something you own to upgrade it: Bronze, Silver, Gold.</footer>
+<footer>Tap an item to move it or sell it. Neighbors matter: a Pocket Watch speeds up the items on either side, a Whetstone sharpens the weapons beside it. Buy a second copy of something you own to upgrade it: Bronze, Silver, Gold. Your run saves on this device as you play, so you can close it and pick up later.</footer>
 </div></main>
 
 <script>
@@ -264,7 +264,10 @@ function tools(){const T=$('tools');if(S.sel<0||S.screen==='fight'||!S.board[S.s
  T.innerHTML=`<p><b>${esc(I.n)}</b>, ${TIERS[it.t]}: ${desc(it.id,it.t)}${I.d?`. ${I.d}.`:''}</p><div class="row">
  <button data-a="left" ${S.sel===0?'disabled':''}>Move left</button><button data-a="right" ${S.sel===S.board.length-1?'disabled':''}>Move right</button>
  <button data-a="sell">Sell for ${v} gold</button><button data-a="done">Done</button></div>`}
-function render(){document.body.classList.toggle('title',S.screen==='title');stats();board();const st=$('stage'),e=ENEMIES[Math.min(S.day,10)-1];
+const KEY='jimmys-swap-meet-run';
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+function loadRun(){try{const d=JSON.parse(localStorage.getItem(KEY)||'null');return d&&d.day&&d.board?d:null}catch(e){return null}}
+function render(){save();document.body.classList.toggle('title',S.screen==='title');stats();board();const st=$('stage'),e=ENEMIES[Math.min(S.day,10)-1];
  if(S.screen==='title'){st.innerHTML=`<div class="hero"><h2>Ten nights. One market.</h2><p>A flea market under real skies, photographed by a real telescope. Buy strange things, line them up, and watch them fight for you.</p><button class="main" data-a="begin">Start the run</button></div>`;return}
  if(S.screen==='choose'){const when=S.phase===0?'Morning':'Afternoon';
   st.innerHTML=`${HOW(S.day===1&&S.phase===0)}<h2>Day ${S.day}, ${when}</h2><p class="note">${S.msg||`Tonight you face the ${esc(e.n)}. Tap one to go there.`}</p>
@@ -345,7 +348,7 @@ document.addEventListener('click',ev=>{const t=ev.target.closest('button,.it[dat
 let taps=[];document.querySelector('header h1').addEventListener('click',()=>{const n=Date.now();taps=taps.filter(x=>n-x<2000);taps.push(n);if(taps.length>=5){taps=[];const e=$('egg');$('eggt').textContent=S.egg?'You found it again. The sign remembers you.':'Secret sign found. Here\'s 10 gold on the house.';if(!S.egg){S.egg=1;S.gold+=10;stats()}e.classList.add('on');setTimeout(()=>e.classList.remove('on'),3500)}});
 document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('.it[data-i]')){e.preventDefault();e.target.click()}});
 
-function start(d){S=d&&d.day?d:fresh();if(S.screen==='fight')S.screen='prefight';if(S.screen==='title')S.screen='choose';if(!S.offers)S.offers=offers();render()}
+function start(d){S=d&&d.day?d:(loadRun()||fresh());if(S.screen==='over'&&!S.over)S.screen='choose';if(S.screen==='fight')S.screen='prefight';if(S.screen==='title')S.screen='choose';if(!S.offers)S.offers=offers();render()}
 $('stars').innerHTML=Array.from({length:140},(_,i)=>{const x=(i*617.3)%1000,y=(i*379.7)%1000,r=(i%7===0?1.9:i%3===0?1.2:.7);return `<circle${i%5===0?' class="t" style="animation-delay:'+(i%9)*.35+'s"':''} cx="${x.toFixed(1)}" cy="${(y*.75).toFixed(1)}" r="${r}" fill="#fff" opacity="${i%4?.6:.95}"/>`}).join('');
 $('lampg').innerHTML=Array.from({length:12},(_,i)=>{const x=50+i*100,y=10+30*Math.sin((x%300)/300*Math.PI)*((x%600)<300?1:1);return `<line x1="${x}" y1="${y-6}" x2="${x}" y2="${y}" stroke="#1a0f1f" stroke-width="2"/><circle cx="${x}" cy="${y+8}" r="14" fill="#ffd27a" opacity=".18"/><rect x="${x-6}" y="${y}" width="12" height="16" rx="4" fill="${i%2?'#ffd27a':'#ff8fa0'}"/>`}).join('');
 window.claude?.hot?.snapshot?.(()=>S);
